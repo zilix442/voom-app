@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Voom - Assistant Personnel</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #3b82f6;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --danger: #ef4444;
+            --success: #22c55e;
+        }
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body {
+            margin: 0; padding: 0; background: var(--bg); color: var(--text);
+            display: flex; flex-direction: column; height: 100vh;
+        }
+        header {
+            background: var(--card); padding: 14px 16px; display: flex;
+            align-items: center; justify-content: space-between;
+            border-bottom: 1px solid #334155;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .logo {
+            width: 36px; height: 36px; border-radius: 10px; background: var(--primary);
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 20px;
+        }
+        .title-box h1 { margin: 0; font-size: 18px; }
+        .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+        .actions { display: flex; gap: 8px; }
+        button {
+            background: #334155; color: var(--text); border: none; padding: 8px 12px;
+            border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+        button:active { opacity: 0.8; }
+        .btn-primary { background: var(--primary); }
+        .btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+        .btn-voice {
+            width: calc(100% - 32px); margin: 12px 16px 0; padding: 14px;
+            border-radius: 12px; font-size: 15px; background: #1d4ed8;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        .btn-voice.active { background: var(--danger); animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+        #chat {
+            flex: 1; overflow-y: auto; padding: 16px; display: flex;
+            flex-direction: column; gap: 12px;
+        }
+        .msg {
+            max-width: 85%; padding: 12px 14px; border-radius: 14px;
+            line-height: 1.45; font-size: 15px; word-wrap: break-word;
+        }
+        .msg.ai { background: var(--card); align-self: flex-start; border-bottom-left-radius: 4px; }
+        .msg.user { background: var(--primary); align-self: flex-end; border-bottom-right-radius: 4px; }
+        .input-bar {
+            padding: 12px; background: var(--card); display: flex; gap: 8px;
+            border-top: 1px solid #334155;
+        }
+        input {
+            flex: 1; background: var(--bg); border: 1px solid #334155; color: var(--text);
+            padding: 12px; border-radius: 10px; font-size: 15px; outline: none;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <div class="logo">V</div>
+        <div class="title-box">
+            <h1>Voom</h1>
+            <div class="status"><span class="dot"></span> <span id="model-status">Auto-adaptatif</span></div>
+        </div>
+    </div>
+    <div class="actions">
+        <button onclick="configurerCle()">Clé API</button>
+        <button class="btn-danger" onclick="effacerChat()">Effacer</button>
+    </div>
+</header>
+
+<button id="btn-veille" class="btn-voice" onclick="basculerModeVeille()">
+    🎤 Activer l'écoute en veille
+</button>
+
+<div id="chat">
+    <div class="msg ai">Salut Thibaut ! Appuie sur « Clé API » en haut pour coller ta clé, et je choisirai automatiquement le meilleur cerveau disponible !</div>
+</div>
+
+<div class="input-bar">
+    <input type="text" id="user-input" placeholder="Écris ou parle à Voom..." onkeypress="if(event.key==='Enter') envoyerMessage()">
+    <button class="btn-primary" onclick="envoyerMessage()">Envoyer</button>
+</div>
+
+<script>
+    let apiKey = localStorage.getItem('voom_api_key') || '';
+    let bestModel = 'gemini-2.5-flash';
+    let ecouteActive = false;
+    let historique = [];
+
+    // Détection automatique du meilleur modèle Gemini disponible
+    async function detecterMeilleurCerveau() {
+        if (!apiKey) return;
+        const statusEl = document.getElementById('model-status');
+        statusEl.textContent = 'Recherche du cerveau...';
+        try {
+            const res = await fetch(`https://googleapis.com{apiKey}`);
+            const data = await res.json();
+            if (data.models) {
+                const validModels = data.models
+                    .filter(m => m.supportedGenerationMethods && m.supportedGenerationMethods.includes('generateContent'))
+                    .map(m => m.name.replace('models/', ''));
+                
+                const priorites = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'];
+                for (const p of priorites) {
+                    if (validModels.includes(p)) {
+                        bestModel = p;
+                        break;
+                    }
+                }
+                statusEl.textContent = `En ligne • ${bestModel}`;
+            }
+        } catch (e) {
+            statusEl.textContent = 'En ligne • Auto-adaptatif';
+        }
+    }
+
+    if (apiKey) detecterMeilleurCerveau();
+
+    function configurerCle() {
+        const nouvelleCle = prompt("Colle ta clé API Google Gemini :", apiKey);
+        if (nouvelleCle !== null && nouvelleCle.trim() !== "") {
+            apiKey = nouvelleCle.trim();
+            localStorage.setItem('voom_api_key', apiKey);
+            detecterMeilleurCerveau();
+            ajouterBulle("Clé API enregistrée ! Je suis prêt.", "ai");
+        }
+    }
+
+    function effacerChat() {
+        historique = [];
+        document.getElementById('chat').innerHTML = '<div class="msg ai">Conversation effacée. De quoi veux-tu parler Thibaut ?</div>';
+    }
+
+    function ajouterBulle(texte, auteur) {
+        const chat = document.getElementById('chat');
+        const div = document.createElement('div');
+        div.className = `msg ${auteur}`;
+        div.textContent = texte;
+        chat.appendChild(div);
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function envoyerMessage(texteVocal = null) {
+        const input = document.getElementById('user-input');
+        const message = texteVocal || input.value.trim();
+        if (!message) return;
+
+        if (!apiKey) {
+            ajouterBulle("Configure d'abord ta clé API en haut.", "ai");
+            return;
+        }
+
+        if (!texteVocal) input.value = '';
+        ajouterBulle(message, 'user');
+
+        historique.push({ role: "user", parts: [{ text: message }] });
+
+        try {
+            const response = await fetch(`https://googleapis.com{bestModel}:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    system_instruction: { parts: [{ text: "Tu es Voom, l'assistant personnel de Thibaut. Réponds de manière concise, naturelle et directe, idéale pour être lue à voix haute." }] },
+                    contents: historique
+                })
+            });
+
+            const data = await response.json();
+            const reponseIA = data.candidates?.[0]?.content?.parts?.[0]?.text || "Désolé, je n'ai pas pu répondre.";
+            
+            historique.push({ role: "model", parts: [{ text: reponseIA }] });
+            ajouterBulle(reponseIA, 'ai');
+
+            // Lecture vocale de la réponse
+            await parler(reponseIA);
+
+        } catch (err) {
+            ajouterBulle("Erreur de connexion avec Gemini.", "ai");
+        }
+    }
+
+    // --- GESTION VOCALE & VEILLE (CAPACITOR NATIF + FALLBACK WEB) ---
+    async function parler(texte) {
+        const textePropre = texte.replace(/[*#_`]/g, '');
+        const Plugins = window.Capacitor?.Plugins;
+
+        if (Plugins && Plugins.TextToSpeech) {
+            await Plugins.TextToSpeech.speak({
+                text: textePropre,
+                lang: 'fr-FR',
+                rate: 1.05
+            });
+        } else if ('speechSynthesis' in window) {
+            return new Promise(resolve => {
+                const u = new SpeechSynthesisUtterance(textePropre);
+                u.lang = 'fr-FR';
+                u.onend = resolve;
+                window.speechSynthesis.speak(u);
+            });
+        }
+    }
+
+    async function basculerModeVeille() {
+        const btn = document.getElementById('btn-veille');
+        const Plugins = window.Capacitor?.Plugins;
+
+        if (!ecouteActive) {
+            ecouteActive = true;
+            btn.classList.add('active');
+            btn.textContent = "🔴 Écoute en cours (Appuyer pour stopper)";
+
+            // Active le service d'arrière-plan Android si disponible
+            if (Plugins && Plugins.ForegroundService) {
+                await Plugins.ForegroundService.startForegroundService({
+                    id: 1,
+                    title: 'Voom Assistant',
+                    body: 'Écoute vocale active même écran éteint',
+                    smallIcon: 'ic_launcher'
+                });
+            }
+
+            if (Plugins && Plugins.SpeechRecognition) {
+                await Plugins.SpeechRecognition.requestPermissions();
+            }
+
+            boucleEcoute();
+        } else {
+            ecouteActive = false;
+            btn.classList.remove('active');
+            btn.textContent = "🎤 Activer l'écoute en veille";
+
