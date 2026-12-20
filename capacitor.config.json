@@ -1,0 +1,8 @@
+{
+  "appId": "com.thibaut.voom",
+  "appName": "Voom",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
